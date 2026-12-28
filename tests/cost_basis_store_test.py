@@ -2359,6 +2359,37 @@ class ImportIntegrityReviewTests(CostBasisStoreTestBase):
         self.assertEqual(sum(1 for event in live if event['tag'] == 'prior_open'), 0)
         self.assertEqual(sum(float(event['contracts'] or 0) for event in live), 0)
 
+    def test_option_deliveries_count_towards_a_share_stub(self):
+        self._import([{
+            'kind': 'opening_balance', 'tradeDate': '2026-08-31', 'account': 'U1111111',
+            'shares': 100, 'price': 44, 'fees': 0, 'cashAmount': -4400,
+            'source': 'csv_import', 'tag': 'prior_basis', 'externalRef': 'prior-share-x'}])
+        stub_id = self.store.list_events(self.book_id)['events'][0]['eventId']
+        put = {'account': 'U1111111', 'right': 'P', 'strike': 45.0, 'expiry': '20260717',
+               'sharesPerContract': 100, 'fees': 0, 'source': 'csv_import'}
+        opened = {**put, 'kind': 'option_trade', 'tradeDate': '2026-06-01', 'contracts': -2,
+                  'price': 1, 'cashAmount': 200, 'tag': 'ibkr_open', 'externalRef': 'wheel-open'}
+        assigned = {**put, 'kind': 'option_assignment', 'tradeDate': '2026-07-17',
+                    'contracts': 2, 'shares': 200, 'price': 0, 'cashAmount': -9000,
+                    'tag': 'ibkr_close', 'externalRef': 'wheel-assigned'}
+        sold = {'kind': 'share_trade', 'tradeDate': '2026-08-03', 'account': 'U1111111',
+                'shares': -100, 'price': 50, 'fees': 0, 'cashAmount': 5000,
+                'source': 'csv_import', 'tag': 'ibkr_close', 'externalRef': 'wheel-sold'}
+        bought = {**sold, 'tradeDate': '2026-08-04', 'shares': 100, 'cashAmount': -5000,
+                  'tag': 'ibkr_open', 'externalRef': 'wheel-bought'}
+        # The trade alone matches the stub; with the 200 delivered shares the
+        # book would hold 300 against the 100 the statement proved.
+        with self.assertRaises(InvalidRequestError) as caught:
+            self._import([opened, assigned, bought], supersede_prior_stub_event_ids=[stub_id])
+        self.assertIn('300 against 100', str(caught.exception))
+        self.assertEqual(self.store.list_events(self.book_id)['total'], 1)
+        result = self._import([opened, assigned, sold],
+                              supersede_prior_stub_event_ids=[stub_id])
+        self.assertEqual(result['supersededPriorStubs'], 1)
+        live = self.store.list_events(self.book_id)['events']
+        self.assertEqual(sum(float(event['shares'] or 0) for event in live), 100)
+        self.assertEqual(sum(event['cashAmount'] for event in live), -3800)
+
     # R13 / R16 ---------------------------------------------------------
     def test_a_statement_with_no_rows_still_registers_its_period(self):
         statement = {'format': 'activity', 'fileName': 'sep.csv', 'fileSha256': 'abc',
