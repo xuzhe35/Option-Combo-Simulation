@@ -193,6 +193,11 @@ IDENTITY_REQUIRED = (
     'identity_void_accepted', 'identity_void_refused', 'identity_row_refused',
     'identity_bare_row_accepted', 'identity_twin_closed', 'identity_conid_kept',
     'identity_conid_changed', 'identity_batch_closed')
+# A late group is refused in only about 0.6% of seeds, so some fresh ranges of
+# 500 hold none at all. That says nothing about the code: the command line
+# then runs up to this many times as many further seeds, and a branch still
+# unreached after those fails the campaign.
+IDENTITY_EXTRA = 4
 SPLIT_DATE = '2025-11-20'
 
 
@@ -410,12 +415,18 @@ class IdentityCampaign:
         self.coverage['identity_batch_closed'] += 1
 
 
-def run_identity_campaign(seeds, start=0, report=None, bridge=None):
+def run_identity_campaign(seeds, start=0, report=None, bridge=None, extra=0):
+    """Run `seeds` seeds, then up to `extra` more while a branch is unreached."""
+    def unreached():
+        return [branch for branch in IDENTITY_REQUIRED if not campaign.coverage[branch]]
+
     own = bridge is None
     campaign = IdentityCampaign(bridge or Bridge())
     failures = []
     try:
-        for seed in range(start, start + seeds):
+        for seed in range(start, start + seeds + extra):
+            if seed >= start + seeds and not unreached():
+                break
             try:
                 campaign.verify(seed)
             except AssertionError as error:
@@ -427,8 +438,7 @@ def run_identity_campaign(seeds, start=0, report=None, bridge=None):
     finally:
         if own:
             campaign.bridge.close()
-    missing = [branch for branch in IDENTITY_REQUIRED if not campaign.coverage[branch]]
-    return campaign.coverage, failures, missing
+    return campaign.coverage, failures, unreached()
 
 
 def run_campaign(seeds, start=0, store_every=5, report=None):
@@ -481,7 +491,8 @@ def main():
     coverage, failures, missing = run_campaign(args.seeds, args.start, args.store_every, print) \
         if args.seeds else (Counter(), [], [])
     identity, identity_failures, identity_missing = run_identity_campaign(
-        args.identity_seeds, args.start, print) if args.identity_seeds else (Counter(), [], [])
+        args.identity_seeds, args.start, print,
+        extra=IDENTITY_EXTRA * args.identity_seeds) if args.identity_seeds else (Counter(), [], [])
     print(json.dumps({'seeds': coverage['seeds'], 'storeSeeds': coverage['store_seeds'],
                       'identitySeeds': identity['identity_seeds'],
                       'failures': len(failures) + len(identity_failures),
