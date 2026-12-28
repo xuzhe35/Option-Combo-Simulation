@@ -548,6 +548,7 @@
             contracts: new Map(),
             identityWarnings: new Set(),
             warnings: [],
+            openingRecordDate: '',
         };
     }
 
@@ -1168,9 +1169,25 @@
         return _round(delta, 6);
     }
 
+    /**
+     * Whether a row states what was already held instead of how it was traded:
+     * an opening balance, an importer's opening stub, or an adopted TWS
+     * snapshot. Its cash is the position's cost, so the position is complete,
+     * but whatever settled before it - premium, realized P/L, dividends,
+     * fees - never reached this book.
+     */
+    function _isOpeningRecord(event) {
+        return event.kind === 'opening_balance'
+            || ['prior_open', 'prior_basis', 'tws_snapshot'].indexOf(event.tag) >= 0;
+    }
+
     /** Apply one event to one account; returns its share delta. */
     function _applyEventToAccount(state, event, realizations, identityResolution) {
         const kind = event.kind;
+        if (_isOpeningRecord(event)) {
+            const date = String(event.tradeDate || '');
+            if (date > state.openingRecordDate) state.openingRecordDate = date;
+        }
         const cash = _number(event.cashAmount);
         const fees = _number(event.fees);
         const shares = _number(event.shares);
@@ -1441,6 +1458,12 @@
             taxRealizedPremium: _round(state.taxRealizedPremium + realizedPremium, 6),
             warnings: state.warnings.slice(),
             costIncomplete: state.costIncomplete === true,
+            // The latest date on which this book was told what was held
+            // rather than how it got there; '' when every row is a real
+            // movement. History up to and including it is incomplete, so a
+            // zero here means "none recorded", never "none happened".
+            // Separate from costIncomplete: the held cost itself is known.
+            openingRecordDate: state.openingRecordDate,
         };
         if (Math.abs(summary.shares) > SHARE_EPSILON) {
             summary.stockAvgCost = _round(state.stockBasis / state.shares, 6);
@@ -1476,6 +1499,7 @@
             taxRealizedPremium: 0,
             warnings: [],
             costIncomplete: false,
+            openingRecordDate: '',
         };
         let stockBasis = 0;
         let taxBasis = 0;
@@ -1512,6 +1536,9 @@
                 combined.taxRealizedPremium + summary.taxRealizedPremium, 6);
             combined.warnings = combined.warnings.concat(summary.warnings);
             if (summary.costIncomplete) combined.costIncomplete = true;
+            if (summary.openingRecordDate > combined.openingRecordDate) {
+                combined.openingRecordDate = summary.openingRecordDate;
+            }
             if (summary.stockAvgCost !== null) {
                 stockBasis += summary.stockAvgCost * summary.shares;
             }

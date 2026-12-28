@@ -2094,21 +2094,26 @@
         _summaryRow(body, '累计净现金（收正付负）', columns,
             (summary) => _signedMoney(summary.netCash));
         _summaryRow(body, '已到期 / 已结算卖方权利金', columns,
-            (summary) => _money(summary.realizedShortPremium));
+            (summary) => describeAccumulated(
+                summary.openingRecordDate, summary.realizedShortPremium));
         _summaryRow(body, '尚未到期卖方权利金', columns,
             (summary) => _money(summary.openShortPremium));
         _summaryRow(body, '股票已实现盈亏', columns,
-            (summary) => _money(summary.stockRealizedPnl));
-        _summaryRow(body, '税后股息', columns, (summary) => _money(_netDividends(summary)));
-        _summaryRow(body, '　其中：税前股息', columns, (summary) => _money(summary.dividends));
-        _summaryRow(body, '　其中：股息预扣税', columns,
-            (summary) => _signedMoney(Number(summary.dividendWithholding || 0)));
+            (summary) => describeAccumulated(
+                summary.openingRecordDate, summary.stockRealizedPnl));
+        _summaryRow(body, '税后股息', columns, (summary) => describeAccumulated(
+            summary.openingRecordDate, _netDividends(summary)));
+        _summaryRow(body, '　其中：税前股息', columns, (summary) => describeAccumulated(
+            summary.openingRecordDate, summary.dividends));
+        _summaryRow(body, '　其中：股息预扣税', columns, (summary) => describeAccumulated(
+            summary.openingRecordDate, Number(summary.dividendWithholding || 0), _signedMoney));
         // Account view, same as the cash card above: fees are money paid
         // out, so both places show them negative. The table used to print
         // the same figure positive under the same label. Dividend
         // withholding is already inside after-tax dividends above.
         _summaryRow(body, '费用合计（不含股息预扣税）', columns,
-            (summary) => _signedMoney(-_feesExcludingWithholding(summary)));
+            (summary) => describeAccumulated(
+                summary.openingRecordDate, -_feesExcludingWithholding(summary), _signedMoney));
 
         _sectionRow(body, '按参考价', columns.length);
         _summaryRow(body, '盈亏平衡价', columns,
@@ -2162,6 +2167,13 @@
         if (rendered.costIncomplete) {
             marks.push('incomplete');
             caption += ' · 成本不完整';
+        }
+        // The two figures that net settled results against cost. The cost
+        // itself is known, so this states a fact and raises no warning mark.
+        const openingDate = options && options.openingRecordDate;
+        if (openingDate && (source === 'lifetime_net_cash'
+            || (source === 'cost' && basisMode === 'net_cash'))) {
+            caption += ` · 不含 ${openingDate} 及以前已结算的盈亏`;
         }
         return { source, caption, marks };
     }
@@ -4359,7 +4371,10 @@
         const rendered = core.summarizeCost(summary, state.basisMode);
         const headline = $('headline-cost');
         headline.className = 'hero-value';
-        const hero = describeHeadlineCost(rendered, { basisMode: state.basisMode });
+        const openingDate = summary.openingRecordDate || '';
+        const hero = describeHeadlineCost(rendered, {
+            basisMode: state.basisMode, openingRecordDate: openingDate,
+        });
         if (hero.source === 'lifetime_net_cash') {
             _text(headline, _signedMoney(rendered.lifetimeNetCash));
         } else if (hero.source === 'unavailable') {
@@ -4395,24 +4410,56 @@
             ? _money(twsEntry.avgCost, 4) : '—');
         _text($('headline-break-even'), summary.breakEvenPrice === null
             ? '—' : _money(summary.breakEvenPrice, 4));
+        const gap = describeOpeningGap(openingDate);
+        const gapNote = gap ? ` · ${gap}` : '';
+        const accumulated = (value) => describeAccumulated(openingDate, value, _signedMoney);
         _text($('cash-net'), _signedMoney(summary.netCash));
-        _text($('cash-realized-premium'), _signedMoney(summary.realizedShortPremium));
+        _text($('cash-net-caption'), gap
+            ? `期初持仓按成本计入 · ${gap}` : '全部账本事件（含 Long Option）');
+        _text($('cash-realized-premium'), accumulated(summary.realizedShortPremium));
+        _text($('cash-realized-premium-caption'),
+            `Short Call / Put 净收入 · 履约义务已结束${gapNote}`);
         _text($('cash-open-premium'), _signedMoney(summary.openShortPremium));
         // Dividends are shown after the broker's withholding; that tax then
         // leaves the fee card so it is subtracted exactly once.
         const netDividends = _netDividends(summary);
         const withholding = Number(summary.dividendWithholding || 0);
         const realizedTotal = netDividends + Number(summary.stockRealizedPnl || 0);
-        _text($('cash-dividends'), _signedMoney(realizedTotal));
+        // Two recorded results that cancel are a known zero, not an unknown.
+        const nothingRealized = Math.abs(netDividends) < 0.005
+            && Math.abs(Number(summary.stockRealizedPnl || 0)) < 0.005;
+        _text($('cash-dividends'), nothingRealized
+            ? accumulated(realizedTotal) : _signedMoney(realizedTotal));
         _text($('cash-realized-label'), '税后股息 + 股票已实现盈亏');
-        _text($('cash-dividends-caption'), `税后股息 ${_signedMoney(netDividends)}`
+        _text($('cash-dividends-caption'), `税后股息 ${accumulated(netDividends)}`
                 + (Math.abs(withholding) > 1e-9
                     ? `（税前 ${_signedMoney(summary.dividends)} · 预扣税 ${_signedMoney(withholding)}）`
                     : '')
-                + ` · 股票已实现 ${_signedMoney(summary.stockRealizedPnl)}`);
-        _text($('cash-fees'), _signedMoney(-_feesExcludingWithholding(summary)));
+                + ` · 股票已实现 ${accumulated(summary.stockRealizedPnl)}${gapNote}`);
+        _text($('cash-fees'), accumulated(-_feesExcludingWithholding(summary)));
+        _text($('cash-fees-caption'), `已记账费用 · 股息预扣税已从股息中扣除${gapNote}`);
         _renderWhatIf();
         _renderStressTest();
+    }
+
+    /**
+     * Print an amount the ledger accumulates over time.
+     *
+     * A book that starts from an opening record knows nothing about what
+     * settled before it. There a zero only says "none recorded", and printed
+     * as 0.00 it reads as "none earned", so it shows as unknown. A figure the
+     * book did record stays a number; the note beside it says since when.
+     */
+    function describeAccumulated(openingRecordDate, value, format) {
+        const print = format || _money;
+        if (openingRecordDate && value !== null && value !== undefined
+            && Math.abs(Number(value)) < 0.005) return '未知';
+        return print(value);
+    }
+
+    /** One clause naming the history a book does not hold, or ''. */
+    function describeOpeningGap(openingRecordDate) {
+        return openingRecordDate ? `${openingRecordDate} 及以前的历史不完整` : '';
     }
 
     /** Dividends after withholding tax and its refunds (signed cash). */
@@ -5029,31 +5076,44 @@
     function _renderPremium() {
         if (!state.ledger) {
             ['premium-30', 'premium-90', 'premium-365', 'premium-annualized']
-                .forEach((id) => _text($(id), '—'));
+                .forEach((id) => {
+                    _text($(id), '—');
+                    $(id).title = '';
+                });
             return;
         }
         const today = _todayIso();
         const windows = [[30, 'premium-30'], [90, 'premium-90'], [365, 'premium-365']];
+        const summary = state.ledger.combined;
         let yearly = 0;
+        let yearlyOpeningDate = '';
         windows.forEach(([days, id]) => {
             // Settlement dates, not receipt dates: both buckets are already
             // received cash. This window measures when the associated
             // contract obligation ended, not whether premium income exists.
-            const total = core.realizedPremiumWindow(state.ledger, {
-                since: _shiftDays(today, -days),
-                until: today,
-            });
-            if (days === 365) yearly = total;
-            _text($(id), _money(total));
+            const since = _shiftDays(today, -days);
+            const total = core.realizedPremiumWindow(state.ledger, { since, until: today });
+            // A window that opens after the opening record is fully covered,
+            // and its zero is a real zero.
+            const openingDate = summary.openingRecordDate >= since
+                ? summary.openingRecordDate : '';
+            if (days === 365) {
+                yearly = total;
+                yearlyOpeningDate = openingDate;
+            }
+            _text($(id), describeAccumulated(openingDate, total));
+            $(id).title = describeOpeningGap(openingDate);
         });
 
-        const summary = state.ledger.combined;
+        const gap = describeOpeningGap(yearlyOpeningDate);
         _text($('premium-annualized-label'), '相对占用资金年化');
-        _text($('premium-annualized-detail'), '按近 365 天已到期 / 已结算卖方权利金 / 当前持仓成本');
+        _text($('premium-annualized-detail'), '按近 365 天已到期 / 已结算卖方权利金 / 当前持仓成本'
+            + (gap ? ` · ${gap}` : ''));
         const committed = summary.hasShares && summary.stockAvgCost !== null
             ? Math.abs(summary.shares * summary.stockAvgCost) : 0;
         _text($('premium-annualized'), committed > 0
-            ? `${_money((yearly / committed) * 100, 2)}%`
+            ? describeAccumulated(yearlyOpeningDate, yearly,
+                (value) => `${_money((value / committed) * 100, 2)}%`)
             : '—');
     }
 
@@ -6530,6 +6590,10 @@
      * re-exported after the broker corrected price, fees or codes (a new
      * fingerprint), or a hand-entered row for the same trade or cash item.
      * Neither is skipped nor booked; both are named and block the batch.
+     *
+     * `replacedEventIds` are the opening stubs this batch is proven to
+     * replace. They state a holding, not a fill, and are voided with the
+     * write, so a trade dated the same day is not another version of them.
      */
     function _importEconomicsDifferences(left, right) {
         const differences = [];
@@ -6547,12 +6611,14 @@
         return differences;
     }
 
-    function planStatementRevisionConflicts(importResult, allEvents, aliases) {
+    function planStatementRevisionConflicts(importResult, allEvents, aliases,
+                                            replacedEventIds) {
         const result = importResult || {};
         const aliasKeys = aliases || {};
         const problems = [];
+        const replaced = new Set(replacedEventIds || []);
         const ledger = (allEvents || []).filter((event) => (
-            event && event.eventId && !event.voidedAtUtc));
+            event && event.eventId && !event.voidedAtUtc && !replaced.has(event.eventId)));
         const knownRefs = new Set(ledger.filter((event) => event.externalRef).map(
             (event) => `${event.account}\u0000${event.externalRef}`));
         // A cumulative statement may retain an old fill and add a different
@@ -6690,6 +6756,12 @@
      * stub is voided in the same transaction that writes the rows. A
      * partial match blocks: adding real openings beside a stub would hold
      * the contract twice.
+     *
+     * Shares reach a book by delivery as well as by trade: a statement
+     * reports a put assignment as an option row whose `shares` arrived at
+     * the strike. All of them count towards a share stub, or a wheel's
+     * complete history could never replace the balance it built. The store
+     * proves the same sum again.
      */
     function planPriorStubSupersession(importResult, allEvents) {
         const result = importResult || {};
@@ -6732,7 +6804,9 @@
                 return;
             }
             const real = (result.events || []).filter((event) => (
-                event.source === 'csv_import' && event.kind === 'share_trade'
+                event.source === 'csv_import'
+                && ['share_trade', 'option_assignment', 'option_exercise'].includes(event.kind)
+                && event.shares !== null && event.shares !== undefined
                 && event.account === account
                 && !(allEvents || []).some((prior) => prior.externalRef === event.externalRef && prior.account === event.account)
                 && String(event.tradeDate || '') <= String(stub.tradeDate || '')));
@@ -6743,8 +6817,9 @@
             } else {
                 problems.push({
                     lineNumber: real[0].lineNumber || 0,
-                    reason: `this file buys ${total} share(s) but the ledger holds an opening `
-                        + `balance stub of ${stub.shares}; the real history does not exactly replace `
+                    reason: `this file's trades and option deliveries net ${total} share(s) but the `
+                        + `ledger holds an opening balance stub of ${stub.shares}; the real history `
+                        + 'does not exactly replace '
                         + 'the stub, import the complete covering statement',
                     raw: `${account} shares`,
                 });
@@ -7177,7 +7252,7 @@
                 (event) => event.tag === 'prior_basis').length;
             const unknown = openings.drafts.length - reconstructed;
             if (reconstructed) {
-                parts.push(`期初 ${reconstructed} 个合约的现金已由 IBKR 完整平仓行的 Basis 还原。`);
+                parts.push(`期初 ${reconstructed} 个合约的现金已由 IBKR 报表的成本 Basis 还原。`);
             }
             if (unknown) {
                 parts.push(`期初已持有 ${unknown} 个合约，报表期内没有它们的开仓成本。`
@@ -7191,7 +7266,14 @@
                 + '导入已阻断。请先导入覆盖买入的更早报表，或在「手工补录」里记录一条已核实的期初余额后再追加。');
         }
         if (shareDrafts.length) {
-            parts.push('期初股票持仓的现金已由 IBKR 完整卖出行的 Basis 还原。');
+            parts.push('期初股票持仓的现金已由 IBKR 报表的成本 Basis 还原。');
+        }
+        const openingDates = openings.drafts.concat(shareDrafts)
+            .map((event) => String(event.tradeDate || '')).filter(Boolean).sort();
+        if (openingDates.length) {
+            parts.push(`${openingDates[openingDates.length - 1]} 及以前已结算的权利金、已实现盈亏、`
+                + '股息和费用不在本文件中，导入后为空的项目显示为「未知」；'
+                + '要补齐请导入覆盖全部历史的报表。');
         }
         node.textContent = parts.join(' ');
     }
@@ -7394,7 +7476,8 @@
             result.crossSourceMatches = executionAliases.matched;
             const revision = replacing
                 ? { problems: [] }
-                : planStatementRevisionConflicts(result, state.allEvents, executionAliases.aliases);
+                : planStatementRevisionConflicts(result, state.allEvents, executionAliases.aliases,
+                    stubSupersession.eventIds);
             const coverage = replacing
                 ? { problems: [], checked: false }
                 : planStatementCoverageGaps(result, executionAliases.unmatchedExecutions);
@@ -9064,6 +9147,8 @@
         LINKED_HEDGE_DEFAULTS,
         buildStressTestSeries,
         describeHeadlineCost,
+        describeAccumulated,
+        describeOpeningGap,
         planReconcileDisclosure,
         bookScopedStateReset,
         pruneReferencePrices,

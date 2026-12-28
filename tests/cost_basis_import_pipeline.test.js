@@ -78,6 +78,26 @@ const netHistory=activity([
  'Trades,Data,Order,Equity and Index Options,USD,TQQQ 16OCT26 50 P,"2026-08-01, 10:00:00",-2,2,400,0,O',
  'Trades,Data,Order,Equity and Index Options,USD,TQQQ 16OCT26 50 P,"2026-08-02, 10:00:00",1,1,-100,0,C'],false);
 inspect('NET_PRIOR_HISTORY',netHistory,[stub]);
+// A one-day statement without trades seeds the book from the closing position.
+// The complete history then replaces it, although a wheel's shares arrive and
+// leave mostly by assignment, and although the last trades fall on the very day
+// the baseline is dated (all values synthetic).
+const heldAtEnd=[oh,'Open Positions,Data,Summary,Stocks,USD,TQQQ,200,1,9000',
+ 'Open Positions,Data,Summary,Equity and Index Options,USD,TQQQ 16OCT26 46 P,-1,100,-150'];
+const baselineResult=inspect('ONE_DAY_BASELINE',[ah,'Statement,Data,Period,"September 30, 2026"',...heldAtEnd].join('\n'));
+const baselineRows=h.newRows(baselineResult).map((e,i)=>stored(e,'baseline-'+i));
+const wheelRows=[
+ 'Trades,Data,Order,Equity and Index Options,USD,TQQQ 04SEP26 45 P,"2026-09-01, 10:00:00",-2,2,400,0,O',
+ 'Trades,Data,Order,Equity and Index Options,USD,TQQQ 04SEP26 45 P,"2026-09-04, 16:20:00",2,0,0,0,A;C',
+ 'Trades,Data,Order,Stocks,USD,TQQQ,"2026-09-04, 16:20:00",200,45,-9000,0,A;O',
+ 'Trades,Data,Order,Equity and Index Options,USD,TQQQ 18SEP26 50 C,"2026-09-08, 10:00:00",-1,1,100,0,O',
+ 'Trades,Data,Order,Equity and Index Options,USD,TQQQ 18SEP26 50 C,"2026-09-18, 16:20:00",1,0,0,0,A;C',
+ 'Trades,Data,Order,Stocks,USD,TQQQ,"2026-09-18, 16:20:00",-100,50,5000,0,A;C',
+ 'Trades,Data,Order,Stocks,USD,TQQQ,"2026-09-29, 10:00:00",100,48,-4800,0,O',
+ 'Trades,Data,Order,Equity and Index Options,USD,TQQQ 16OCT26 46 P,"2026-09-29, 11:00:00",-1,1.5,150,0,O'];
+const overBaseline=inspect('APPEND_OVER_BASELINE',activity([...wheelRows,...heldAtEnd]),baselineRows);
+const overBaselineShort=inspect('APPEND_OVER_BASELINE_INCOMPLETE',
+ activity([...wheelRows.filter(row=>!row.includes(',100,48,')),...heldAtEnd]),baselineRows);
 const cashOld=stored(I.parse(divs,opt).events[0],'dividend-old');
 inspect('CASH_REVISION',divs.replace('reversal,-10','reversal,-12'),[cashOld]);
 const cashKnown=I.parse(divs,opt).events.map((e,i)=>({...e,eventId:'cash-old-'+i,seq:i+1}));
@@ -254,6 +274,16 @@ function verify() {
  assert.equal(fixture.NO_TRADE_INITIAL_HOLDING.incoming[0].tradeDate,'2026-08-31');
  assert.deepEqual(Array.from(fixture.FLEX_PRIOR_STUB.supersedePriorStubEventIds),['stub']);
  assert.deepEqual(Array.from(fixture.NET_PRIOR_HISTORY.supersedePriorStubEventIds),['stub']);
+ assert.deepEqual(Array.from(baselineRows,e=>`${e.kind}|${e.tag}|${e.tradeDate}`).sort(),
+  ['opening_balance|prior_basis|2026-09-29','option_trade|prior_basis|2026-09-29']);
+ assert.equal(overBaseline.problems.length,0,JSON.stringify(fixture.APPEND_OVER_BASELINE.problems));
+ assert.deepEqual(Array.from(fixture.APPEND_OVER_BASELINE.supersedePriorStubEventIds).sort(),
+  ['baseline-0','baseline-1'],'assigned shares replace the share stub too');
+ assert.equal(overBaseline.ledgerPreview.warnings.length,0);
+ assert.ok(overBaseline.ledgerPreview.positions.every(p=>p.after===p.statement));
+ assert.ok(fixture.APPEND_OVER_BASELINE_INCOMPLETE.problems.some(
+  reason=>/option deliveries net 100 share\(s\).*stub of 200/.test(reason)),
+  'a history that misses a purchase still blocks');
  assert.equal(fixture.VALID_PARTIAL_FILLS.incoming.length,1);
  assert.equal(fixture.VALID_PARTIAL_FILLS.incoming[0].cashAmount,-501);
 }

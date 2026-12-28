@@ -150,6 +150,9 @@ DIVIDEND_REVERSAL_TAG = 'dividend_reversal'
 # Opening stubs an importer drafts for positions a partial statement did not
 # open; they are replaced, never kept, once the real history arrives.
 PRIOR_STUB_TAGS = frozenset({'prior_open', 'prior_basis'})
+# Statement rows that move shares, and so count towards an opening share stub.
+SHARE_MOVEMENT_KINDS = frozenset({
+    'share_trade', 'option_assignment', 'option_exercise'})
 
 _TOKEN_RE = re.compile(r'^[A-Za-z0-9][A-Za-z0-9_-]{7,63}$')
 _SYMBOL_RE = re.compile(r'^[A-Z0-9][A-Z0-9.\-]{0,31}$')
@@ -3786,7 +3789,9 @@ class CostBasisStore(FopLedgerMixin):
         The browser proposes the ids; the store proves the condition again:
         the incoming statement rows for the stub's contract, dated at or
         before the stub, must sum to EXACTLY the stub's quantity. Anything
-        else would leave the contract held twice or half replaced.
+        else would leave the contract held twice or half replaced. A share
+        stub counts trades and option deliveries alike: a put assignment is
+        an option row that brings shares.
         """
         if event_ids is None:
             return []
@@ -3832,7 +3837,7 @@ class CostBasisStore(FopLedgerMixin):
             else:
                 matching = [item for item in incoming_rows
                             if item['source'] == 'csv_import'
-                            and item['kind'] == 'share_trade'
+                            and item['kind'] in SHARE_MOVEMENT_KINDS
                             and item['account'] == row['account']
                             and item['shares'] is not None
                             and item['trade_date'] <= row['trade_date']]

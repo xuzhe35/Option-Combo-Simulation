@@ -108,11 +108,11 @@
                             <div class="section-heading-actions"><span class="section-helper">账户视角：收到为正，付出为负</span><button id="btn-open-summary-details" class="text-button" type="button">查看完整明细</button></div>
                         </div>
                         <div class="cash-grid">
-                            <article class="cash-card cash-card-primary"><span>累计净现金</span><strong id="cash-net">—</strong><small>全部账本事件（含 Long Option）</small></article>
-                            <article class="cash-card"><span>已到期 / 已结算卖方权利金</span><strong id="cash-realized-premium">—</strong><small>Short Call / Put 净收入 · 履约义务已结束</small></article>
+                            <article class="cash-card cash-card-primary"><span>累计净现金</span><strong id="cash-net">—</strong><small id="cash-net-caption">全部账本事件（含 Long Option）</small></article>
+                            <article class="cash-card"><span>已到期 / 已结算卖方权利金</span><strong id="cash-realized-premium">—</strong><small id="cash-realized-premium-caption">Short Call / Put 净收入 · 履约义务已结束</small></article>
                             <article class="cash-card"><span>尚未到期卖方权利金</span><strong id="cash-open-premium">—</strong><small>Short Call / Put 净收入 · 不含 Long Option 支出</small></article>
                             <article class="cash-card"><span id="cash-realized-label">税后股息 + 股票已实现盈亏</span><strong id="cash-dividends">—</strong><small id="cash-dividends-caption">税后股息 — · 股票已实现 —</small></article>
-                            <article class="cash-card"><span>费用合计</span><strong id="cash-fees">—</strong><small>已记账费用 · 股息预扣税已从股息中扣除</small></article>
+                            <article class="cash-card"><span>费用合计</span><strong id="cash-fees">—</strong><small id="cash-fees-caption">已记账费用 · 股息预扣税已从股息中扣除</small></article>
                         </div>
                         <div class="premium-window" id="premium-cards"><div><span>近 30 天已到期 / 已结算卖方权利金</span><strong id="premium-30">—</strong></div><div><span>近 90 天</span><strong id="premium-90">—</strong></div><div><span>近 365 天</span><strong id="premium-365">—</strong></div><div><span id="premium-annualized-label">相对占用资金年化</span><strong id="premium-annualized">—</strong><small id="premium-annualized-detail">按近 365 天已到期 / 已结算卖方权利金 / 当前持仓成本</small></div></div>
                     </section>
@@ -332,7 +332,7 @@
     </dialog>
 
     <script src="js/cost_basis_common.js?v=c328963e68a6"></script>
-    <script src="js/cost_basis_core.js?v=604fda82b972"></script>
+    <script src="js/cost_basis_core.js?v=33449bc06b58"></script>
     <script src="js/american_binomial.js?v=a49313f2567b"></script>
     <script src="js/cost_basis_import_common.js?v=68181c7c6bc1"></script>
     <script src="js/cost_basis_import.js?v=2fe992be6785"></script>
@@ -341,6 +341,6 @@
     <script src="js/cost_basis_stress_core.js?v=76e942b27d9d"></script>
     <script src="js/cost_basis_stress_band.js?v=6f716f8dc838"></script>
     <script src="js/cost_basis_stress_worker.js?v=3d63d7e54061"></script>
-    <script src="js/cost_basis.js?v=f75510815e77"></script>
+    <script src="js/cost_basis.js?v=c7693c96ed78"></script>
 </body>
 </html>

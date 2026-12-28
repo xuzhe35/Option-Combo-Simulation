@@ -2206,6 +2206,44 @@ module.exports = {
             },
         },
         {
+            name: 'an opening record dates the history a book does not hold',
+            run() {
+                const core = loadCore();
+                const trade = event({
+                    kind: 'share_trade', tradeDate: '2026-06-02',
+                    shares: 100, price: 40, cashAmount: -4000,
+                });
+                // Real movements only: every zero in this book is a real one.
+                const traded = core.computeLedger([trade]);
+                assert.equal(traded.combined.openingRecordDate, '');
+                const held = (over) => event(Object.assign({
+                    kind: 'option_trade', tradeDate: '2026-06-01', right: 'P',
+                    strike: 45, expiry: '20260918', contracts: -1,
+                    sharesPerContract: 100, price: 1, cashAmount: 100,
+                }, over));
+                for (const tag of ['prior_basis', 'prior_open', 'tws_snapshot']) {
+                    assert.equal(core.computeLedger([trade, held({ tag })])
+                        .combined.openingRecordDate, '2026-06-01', tag);
+                }
+                assert.equal(core.computeLedger([trade, held({ tag: 'ibkr_open' })])
+                    .combined.openingRecordDate, '');
+                // The latest record decides, and each account keeps its own.
+                const mixed = core.computeLedger([
+                    event({ kind: 'opening_balance', tradeDate: '2026-01-01',
+                        shares: 100, price: 40, cashAmount: -4000 }),
+                    held({ tag: 'prior_basis' }),
+                    Object.assign({}, trade, { account: 'U2222222' }),
+                ]);
+                assert.equal(mixed.combined.openingRecordDate, '2026-06-01');
+                assert.equal(mixed.perAccount.U1111111.openingRecordDate, '2026-06-01');
+                assert.equal(mixed.perAccount.U2222222.openingRecordDate, '');
+                // A replaced stub is voided and says nothing any more.
+                assert.equal(core.computeLedger([trade, held({
+                    tag: 'prior_basis', voidedAtUtc: '2026-07-01T00:00:00Z',
+                })]).combined.openingRecordDate, '');
+            },
+        },
+        {
             name: 'a closed-out book still reports its cost as incomplete',
             run() {
                 const core = loadCore();

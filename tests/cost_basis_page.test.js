@@ -34,7 +34,7 @@ function loadReconciliationHarness() {
     vm.runInContext(readScript().replace('globalScope.OptionComboCostBasisPage = {', `
         globalScope.pageHarness = {
             state, render: _renderReconciliationTable, fetch: _fetchTwsExecutions,
-            renderSummary: _renderSummary,
+            renderSummary: _renderSummary, renderPremium: _renderPremium,
             renderFlow: _renderFlow, wireKindFilters: _wireFlowKindFilters,
             handleImportFile: _handleImportFile, commitImport: _commitImport,
             parseImport: _parseImportText, bindingProblem: _importBindingProblem,
@@ -1810,6 +1810,122 @@ module.exports = {
             },
         },
         {
+            name: 'a book that starts from a held position shows unknown, not zero, for earlier results',
+            run() {
+                const h = loadPriceHarness();
+                const core = h.context.OptionComboCostBasisCore;
+                h.configure({ today: () => '2026-09-30' });
+                const render = (events) => {
+                    h.state.allEvents = events.map((item, index) => Object.assign({
+                        eventId: `e${index}`, seq: index + 1, account: 'U1', fees: 0,
+                        source: 'csv_import', includeInCost: true,
+                    }, item));
+                    h.state.ledger = core.computeLedger(h.state.allEvents, { referencePrice: 70 });
+                    h.renderSummary();
+                    h.renderPremium();
+                };
+                const text = (id) => h.node(id).textContent;
+                const shares = { kind: 'opening_balance', tag: 'prior_basis',
+                    tradeDate: '2026-09-24', shares: 200, price: 45, cashAmount: -9000 };
+                const put = { kind: 'option_trade', tag: 'prior_basis', tradeDate: '2026-09-24',
+                    right: 'P', strike: 46, expiry: '20260929', contracts: -1,
+                    sharesPerContract: 100, price: 1.5, cashAmount: 150 };
+
+                render([shares, put]);
+                for (const id of ['cash-realized-premium', 'cash-dividends', 'cash-fees',
+                    'premium-30', 'premium-90', 'premium-365', 'premium-annualized']) {
+                    assert.equal(text(id), '未知', id);
+                }
+                assert.match(text('cash-dividends-caption'), /税后股息 未知 · 股票已实现 未知/);
+                for (const id of ['cash-net-caption', 'cash-realized-premium-caption',
+                    'cash-dividends-caption', 'cash-fees-caption', 'premium-annualized-detail']) {
+                    assert.match(text(id), /2026-09-24 及以前的历史不完整/, id);
+                }
+                // What the statement did prove keeps its number.
+                assert.equal(text('cash-net'), '-8,850.00');
+                assert.equal(text('cash-open-premium'), '+150.00');
+                assert.equal(text('headline-position'), '200');
+                assert.match(text('headline-cost-caption'), /不含 2026-09-24 及以前已结算的盈亏/);
+                assert.equal(h.node('headline-cost').classList.contains('incomplete'), false);
+
+                // Once something settles in the book it is a number again,
+                // still beside the note that it does not reach further back.
+                render([shares, put, { kind: 'option_expiry', tag: 'ibkr_close',
+                    tradeDate: '2026-09-29', right: 'P', strike: 46, expiry: '20260929',
+                    contracts: 1, sharesPerContract: 100, price: 0, cashAmount: 0 }]);
+                assert.equal(text('cash-realized-premium'), '+150.00');
+                assert.equal(text('premium-30'), '150.00');
+                assert.match(text('cash-realized-premium-caption'), /历史不完整/);
+                // Every open short is known, so none left open is a real zero.
+                assert.equal(text('cash-open-premium'), '0.00');
+
+                // A window that begins after the record is fully covered.
+                render([Object.assign({}, shares, { tradeDate: '2026-08-01' })]);
+                assert.equal(text('premium-30'), '0.00');
+                assert.equal(text('premium-90'), '未知');
+
+                // A book of real trades keeps its real zeros and plain notes.
+                render([{ kind: 'share_trade', tag: 'ibkr_open', tradeDate: '2026-09-24',
+                    shares: 200, price: 45, cashAmount: -9000 }]);
+                for (const id of ['cash-realized-premium', 'cash-dividends', 'cash-fees',
+                    'premium-30', 'premium-365']) assert.equal(text(id), '0.00', id);
+                assert.equal(text('premium-annualized'), '0.00%');
+                assert.equal(text('cash-net-caption'), '全部账本事件（含 Long Option）');
+                assert.equal(text('cash-realized-premium-caption'),
+                    'Short Call / Put 净收入 · 履约义务已结束');
+                assert.equal(text('headline-cost-caption'), '每股综合成本');
+            },
+        },
+        {
+            name: 'the hero names missing history only for the figures that net settled results',
+            run() {
+                const page = loadPage().OptionComboCostBasisPage;
+                const cost = { available: true, state: 'normal', value: 45, costIncomplete: false };
+                const describe = (rendered, basisMode) => page.describeHeadlineCost(
+                    rendered, { basisMode, openingRecordDate: '2026-09-24' }).caption;
+                assert.match(describe(cost, 'net_cash'), /不含 2026-09-24 及以前已结算的盈亏/);
+                assert.match(describe({ available: false, state: 'no_shares' }, 'stock_only'),
+                    /不含 2026-09-24/);
+                assert.doesNotMatch(describe(cost, 'stock_only'), /不含/);
+                assert.doesNotMatch(describe({ available: false, state: 'no_data' }, 'net_cash'),
+                    /不含/);
+            },
+        },
+        {
+            name: 'assigned shares count towards replacing an opening share balance',
+            run() {
+                const page = loadPage().OptionComboCostBasisPage;
+                const stub = { eventId: 'shares-stub', kind: 'opening_balance', account: 'U1',
+                    tradeDate: '2026-09-24', shares: 100, source: 'csv_import',
+                    tag: 'prior_basis', externalRef: 'prior-share-x' };
+                const row = (kind, shares, tradeDate, ref) => ({ kind, shares, tradeDate,
+                    account: 'U1', source: 'csv_import', tag: 'ibkr_close', externalRef: ref,
+                    contracts: kind === 'share_trade' ? null : 1, lineNumber: 7 });
+                const plan = (events) => {
+                    const result = page.planPriorStubSupersession(
+                        { format: 'activity', account: 'U1', events }, [stub]);
+                    return [Array.from(result.eventIds).join(','),
+                        Array.from(result.problems, (item) => item.reason).join('\n')];
+                };
+                const put = row('option_assignment', 200, '2026-09-04', 'put');
+                const call = row('option_assignment', -100, '2026-09-18', 'call');
+                assert.deepEqual(plan([put, call]), ['shares-stub', '']);
+                assert.deepEqual(plan([put, row('share_trade', -100, '2026-09-18', 'sold')]),
+                    ['shares-stub', '']);
+                assert.deepEqual(plan([row('option_exercise', 100, '2026-09-04', 'ex')]),
+                    ['shares-stub', '']);
+                // Deliveries after the stub are not part of what it states.
+                assert.deepEqual(plan([put, call, row('option_assignment', 100, '2026-09-25', 'later')]),
+                    ['shares-stub', '']);
+                // An expiry moves no shares and proves nothing by itself.
+                assert.deepEqual(plan([row('option_expiry', null, '2026-09-04', 'exp')]), ['', '']);
+                // The trade alone would match; the delivery beside it does not.
+                const mismatch = plan([put, row('share_trade', 100, '2026-09-18', 'bought')]);
+                assert.equal(mismatch[0], '');
+                assert.match(mismatch[1], /option deliveries net 300 share\(s\).*stub of 100/);
+            },
+        },
+        {
             name: 'the rebuild flow uses one confirmation dialog and a server reset plan',
             run() {
                 const source = readScript();
@@ -3367,9 +3483,9 @@ module.exports = {
                 assert.match(html, /税后股息 \+ 股票已实现盈亏/);
                 assert.match(source,
                     /netDividends \+ Number\(summary\.stockRealizedPnl \|\| 0\)/);
-                assert.match(source, /税后股息 \$\{_signedMoney\(netDividends\)\}/);
+                assert.match(source, /税后股息 \$\{accumulated\(netDividends\)\}/);
                 assert.match(source,
-                    /股票已实现 \$\{_signedMoney\(summary\.stockRealizedPnl\)\}/);
+                    /股票已实现 \$\{accumulated\(summary\.stockRealizedPnl\)\}/);
                 assert.ok(html.includes('id="summary-details"'));
                 assert.ok(html.includes('id="btn-open-summary-details"'));
                 assert.match(source, /details\.open = true/);

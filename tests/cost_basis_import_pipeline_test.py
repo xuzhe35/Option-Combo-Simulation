@@ -58,6 +58,8 @@ class ImportPipelineTests(unittest.TestCase):
             'APPEND_SAME_TIME_CLOSE': (0,0,102.938067),
             'APPEND_DISTINCT_SAME_SECOND': (0,1,0),
             'CASH_SAME_DAY_ADDITION': (0,0,-2),
+            'ONE_DAY_BASELINE': (200,-1,-8850),
+            'APPEND_OVER_BASELINE': (200,-1,-8150),
             'MIXED_REVERSAL_FRESH': (0,-2,197.0),
             'MIXED_REVERSAL_APPEND': (0,-2,197.0),
             'MIXED_REVERSAL_REPEAT': (0,-2,197.0),
