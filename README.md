@@ -1036,10 +1036,11 @@ for masked accounts, Basis-backed openings, C/O reversals and atomic validation.
 
 A statement without trades (a single day, say) seeds the book with the closing
 position at IBKR's cost. Results settled before that are not in the file, so
-the cash cards show them as 未知 rather than 0.00 and name the date up to which
-history is incomplete. Append the statement covering the full history to fill
-them in: it replaces the opening rows when its trades and option deliveries add
-up to exactly the same position.
+the cash cards show them as 未导入 rather than 0.00 and name the date up to which
+history is incomplete. The headline is then titled IBKR 起始成本 instead of
+综合成本, because no earlier premium has been netted against it. Append the
+statement covering the full history to fill them in: it replaces the opening
+rows when its trades and option deliveries add up to exactly the same position.
 
 For `FUT` books the asset classes stay distinct (`FOP` is never guessed as
 `OPT`, and `FUT` is never guessed as stock). An FOP delivery must pair uniquely

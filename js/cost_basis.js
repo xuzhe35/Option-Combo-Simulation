@@ -2146,6 +2146,8 @@
         const marks = [];
         let source;
         let caption;
+        let title = '综合成本';
+        let badge = '';
         if (rendered.state === 'no_shares') {
             source = 'lifetime_net_cash';
             caption = '当前无持股：显示全周期累计净现金';
@@ -2168,14 +2170,47 @@
             marks.push('incomplete');
             caption += ' · 成本不完整';
         }
-        // The two figures that net settled results against cost. The cost
-        // itself is known, so this states a fact and raises no warning mark.
+        // The two figures that net settled results against cost. Without the
+        // earlier results the figure is not the blended cost, whatever its
+        // arithmetic, so the panel must not present it under that name.
         const openingDate = options && options.openingRecordDate;
         if (openingDate && (source === 'lifetime_net_cash'
             || (source === 'cost' && basisMode === 'net_cash'))) {
-            caption += ` · 不含 ${openingDate} 及以前已结算的盈亏`;
+            marks.push('partial-history');
+            badge = '历史不完整';
+            if (source === 'cost' && options.openingCostLabel) {
+                title = options.openingCostLabel;
+                badge = '非完整综合成本';
+                caption = caption.replace('每股综合成本', '每股起始成本');
+            }
+            caption += ` · 不含 ${openingDate} 及以前已结算的盈亏`
+                + ' · 导入完整历史后显示完整综合成本';
         }
-        return { source, caption, marks };
+        return { source, caption, marks, title, badge };
+    }
+
+    /**
+     * Name the held cost of a book in which nothing but the opening record
+     * has touched it, or '' once a trade, a settlement or a dividend has.
+     * Until then the net-cash cost IS the cost the position was recorded at.
+     */
+    function describeOpeningCost(events, summary) {
+        if (!summary || !summary.openingRecordDate || summary.blendedCost === null
+            || summary.stockAvgCost === null
+            || Math.abs(summary.blendedCost - summary.stockAvgCost) >= 0.00005) return '';
+        const moves = (events || []).filter((event) => event && !event.voidedAtUtc
+            && event.includeInCost !== false && Number(event.shares || 0) !== 0);
+        if (!moves.length || moves.some((event) => event.kind !== 'opening_balance')) return '';
+        // Typed by hand, the cost is the person's own figure, not IBKR's.
+        return moves.every((event) => ['prior_basis', 'tws_snapshot'].includes(event.tag))
+            ? 'IBKR 起始成本' : '起始成本';
+    }
+
+    /** Title and badge of the hero panel; the badge hides when it is empty. */
+    function _renderHeroTitle(title, badge) {
+        _text($('summary-title'), title);
+        _text($('summary-history-badge'), badge);
+        $('summary-history-badge').hidden = !badge;
     }
 
     function _effectiveWhatIfPrice() {
@@ -4360,6 +4395,7 @@
         if (!state.ledger || !_currentBook()) {
             ids.forEach((id) => _text($(id), '—'));
             _text($('headline-cost-caption'), '选择账本后显示');
+            _renderHeroTitle('综合成本', '');
             $('headline-cost').className = 'hero-value';
             $('headline-diluted-pnl').className = '';
             _renderWhatIf();
@@ -4374,7 +4410,9 @@
         const openingDate = summary.openingRecordDate || '';
         const hero = describeHeadlineCost(rendered, {
             basisMode: state.basisMode, openingRecordDate: openingDate,
+            openingCostLabel: describeOpeningCost(state.allEvents, summary),
         });
+        _renderHeroTitle(hero.title, hero.badge);
         if (hero.source === 'lifetime_net_cash') {
             _text(headline, _signedMoney(rendered.lifetimeNetCash));
         } else if (hero.source === 'unavailable') {
@@ -4447,13 +4485,13 @@
      *
      * A book that starts from an opening record knows nothing about what
      * settled before it. There a zero only says "none recorded", and printed
-     * as 0.00 it reads as "none earned", so it shows as unknown. A figure the
+     * as 0.00 it reads as "none earned", so it shows as not imported. A figure the
      * book did record stays a number; the note beside it says since when.
      */
     function describeAccumulated(openingRecordDate, value, format) {
         const print = format || _money;
         if (openingRecordDate && value !== null && value !== undefined
-            && Math.abs(Number(value)) < 0.005) return '未知';
+            && Math.abs(Number(value)) < 0.005) return '未导入';
         return print(value);
     }
 
@@ -4534,6 +4572,9 @@
                 // would read as a finished answer.
                 classNames.push('value-incomplete');
                 suffix += '（成本不完整）';
+            } else if (state.basisMode === 'net_cash' && column.summary.openingRecordDate) {
+                classNames.push('value-incomplete');
+                suffix += '（历史不完整）';
             }
             _cell(row, `${_money(rendered.value, 4)}${suffix}`, classNames.join(' '));
         });
@@ -7272,7 +7313,7 @@
             .map((event) => String(event.tradeDate || '')).filter(Boolean).sort();
         if (openingDates.length) {
             parts.push(`${openingDates[openingDates.length - 1]} 及以前已结算的权利金、已实现盈亏、`
-                + '股息和费用不在本文件中，导入后为空的项目显示为「未知」；'
+                + '股息和费用不在本文件中，导入后为空的项目显示为「未导入」；'
                 + '要补齐请导入覆盖全部历史的报表。');
         }
         node.textContent = parts.join(' ');
@@ -9149,6 +9190,7 @@
         describeHeadlineCost,
         describeAccumulated,
         describeOpeningGap,
+        describeOpeningCost,
         planReconcileDisclosure,
         bookScopedStateReset,
         pruneReferencePrices,

@@ -311,7 +311,10 @@ main { width: 100%; max-width: 1560px; margin: 0 auto; padding: 1.5rem 2rem 3rem
 .hero-value { position: relative; z-index: 1; margin: 1.25rem 1.35rem 0; font-size: clamp(2.6rem, 3.8vw, 3.9rem); line-height: 1.05; font-weight: 750; letter-spacing: -.045em; font-variant-numeric: tabular-nums; color: #18233a; }
 .hero-value.recovered { color: var(--teal-text); }
 .hero-value.short { color: var(--accent); }
-.hero-value.incomplete { color: var(--warn-text); }
+.hero-value.incomplete, .hero-value.partial-history { color: var(--warn-text); }
+.cost-hero h2 { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .55rem; }
+.cost-hero h2 .soft-badge { font-weight: 650; white-space: nowrap; }
+.cost-hero .basis-control { flex: none; }
 .hero-caption { margin: .75rem 1.45rem 1.5rem; color: var(--muted); }
 .hero-foot { position: relative; z-index: 1; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); border-top: 1px solid var(--border); }
 /* Label band, then value band. Some labels here wrap to two lines and some

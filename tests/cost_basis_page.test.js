@@ -1810,7 +1810,7 @@ module.exports = {
             },
         },
         {
-            name: 'a book that starts from a held position shows unknown, not zero, for earlier results',
+            name: 'a book that starts from a held position shows earlier results as not imported, never as zero',
             run() {
                 const h = loadPriceHarness();
                 const core = h.context.OptionComboCostBasisCore;
@@ -1834,9 +1834,9 @@ module.exports = {
                 render([shares, put]);
                 for (const id of ['cash-realized-premium', 'cash-dividends', 'cash-fees',
                     'premium-30', 'premium-90', 'premium-365', 'premium-annualized']) {
-                    assert.equal(text(id), '未知', id);
+                    assert.equal(text(id), '未导入', id);
                 }
-                assert.match(text('cash-dividends-caption'), /税后股息 未知 · 股票已实现 未知/);
+                assert.match(text('cash-dividends-caption'), /税后股息 未导入 · 股票已实现 未导入/);
                 for (const id of ['cash-net-caption', 'cash-realized-premium-caption',
                     'cash-dividends-caption', 'cash-fees-caption', 'premium-annualized-detail']) {
                     assert.match(text(id), /2026-09-24 及以前的历史不完整/, id);
@@ -1847,6 +1847,12 @@ module.exports = {
                 assert.equal(text('headline-position'), '200');
                 assert.match(text('headline-cost-caption'), /不含 2026-09-24 及以前已结算的盈亏/);
                 assert.equal(h.node('headline-cost').classList.contains('incomplete'), false);
+                // The held cost is not a blended cost, so it is not called one.
+                assert.equal(h.node('headline-cost').classList.contains('partial-history'), true);
+                assert.equal(text('summary-title'), 'IBKR 起始成本');
+                assert.equal(text('summary-history-badge'), '非完整综合成本');
+                assert.equal(h.node('summary-history-badge').hidden, false);
+                assert.doesNotMatch(text('headline-cost-caption'), /每股综合成本/);
 
                 // Once something settles in the book it is a number again,
                 // still beside the note that it does not reach further back.
@@ -1854,6 +1860,8 @@ module.exports = {
                     tradeDate: '2026-09-29', right: 'P', strike: 46, expiry: '20260929',
                     contracts: 1, sharesPerContract: 100, price: 0, cashAmount: 0 }]);
                 assert.equal(text('cash-realized-premium'), '+150.00');
+                assert.equal(text('summary-title'), '综合成本');
+                assert.equal(text('summary-history-badge'), '历史不完整');
                 assert.equal(text('premium-30'), '150.00');
                 assert.match(text('cash-realized-premium-caption'), /历史不完整/);
                 // Every open short is known, so none left open is a real zero.
@@ -1862,7 +1870,7 @@ module.exports = {
                 // A window that begins after the record is fully covered.
                 render([Object.assign({}, shares, { tradeDate: '2026-08-01' })]);
                 assert.equal(text('premium-30'), '0.00');
-                assert.equal(text('premium-90'), '未知');
+                assert.equal(text('premium-90'), '未导入');
 
                 // A book of real trades keeps its real zeros and plain notes.
                 render([{ kind: 'share_trade', tag: 'ibkr_open', tradeDate: '2026-09-24',
@@ -1874,6 +1882,8 @@ module.exports = {
                 assert.equal(text('cash-realized-premium-caption'),
                     'Short Call / Put 净收入 · 履约义务已结束');
                 assert.equal(text('headline-cost-caption'), '每股综合成本');
+                assert.equal(text('summary-title'), '综合成本');
+                assert.equal(h.node('summary-history-badge').hidden, true);
             },
         },
         {
@@ -1887,8 +1897,34 @@ module.exports = {
                 assert.match(describe({ available: false, state: 'no_shares' }, 'stock_only'),
                     /不含 2026-09-24/);
                 assert.doesNotMatch(describe(cost, 'stock_only'), /不含/);
+                const marks = (openingRecordDate, basisMode) => Array.from(page.describeHeadlineCost(
+                    cost, { basisMode, openingRecordDate }).marks).join(',');
+                assert.equal(marks('2026-09-24', 'net_cash'), 'partial-history');
+                assert.equal(marks('2026-09-24', 'stock_only'), '');
+                assert.equal(marks('', 'net_cash'), '');
                 assert.doesNotMatch(describe({ available: false, state: 'no_data' }, 'net_cash'),
                     /不含/);
+            },
+        },
+        {
+            name: 'only an untouched opening record is called the starting cost',
+            run() {
+                const page = loadPage().OptionComboCostBasisPage;
+                const summary = { openingRecordDate: '2026-09-24', blendedCost: 45, stockAvgCost: 45 };
+                const held = { kind: 'opening_balance', tag: 'prior_basis', shares: 200 };
+                const label = (events, patch) => page.describeOpeningCost(
+                    events, Object.assign({}, summary, patch));
+                assert.equal(label([held]), 'IBKR 起始成本');
+                assert.equal(label([Object.assign({}, held, { tag: 'tws_snapshot' })]), 'IBKR 起始成本');
+                assert.equal(label([Object.assign({}, held, { tag: '' })]), '起始成本');
+                assert.equal(label([held, { kind: 'option_trade', shares: null }]), 'IBKR 起始成本');
+                // Settled premium, or shares traded since, make it another figure.
+                assert.equal(label([held], { blendedCost: 44.25 }), '');
+                assert.equal(label([held, { kind: 'share_trade', shares: 100 }]), '');
+                assert.equal(label([held, { kind: 'share_trade', shares: 100,
+                    voidedAtUtc: '2026-09-25T00:00:00Z' }]), 'IBKR 起始成本');
+                assert.equal(label([held], { openingRecordDate: '' }), '');
+                assert.equal(label([held], { blendedCost: null }), '');
             },
         },
         {

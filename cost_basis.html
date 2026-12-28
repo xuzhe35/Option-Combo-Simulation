@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>综合成本账本 — Option Combo Simulator</title>
     <link rel="icon" href="favicon.svg" type="image/svg+xml">
-    <link rel="stylesheet" href="cost_basis.css?v=0e03b1e973c5">
+    <link rel="stylesheet" href="cost_basis.css?v=0147440b37a4">
 </head>
 <body data-option-combo-page="cost-basis">
     <div class="app-shell">
@@ -54,7 +54,7 @@
                     <section class="hero-grid" aria-labelledby="summary-title">
                         <article class="panel cost-hero">
                             <div class="panel-heading compact">
-                                <div><span class="eyebrow">核心指标</span><h2 id="summary-title">综合成本</h2></div>
+                                <div><span class="eyebrow">核心指标</span><h2><span id="summary-title">综合成本</span><span id="summary-history-badge" class="soft-badge warn" hidden></span></h2></div>
                                 <div class="basis-control"><label for="basis-select">口径</label><select id="basis-select"><option value="net_cash">净现金</option><option value="stock_only">纯股票均价</option><option value="tax_adjusted">税务调整</option></select></div>
                             </div>
                             <div id="headline-cost" class="hero-value">—</div>
@@ -341,6 +341,6 @@
     <script src="js/cost_basis_stress_core.js?v=76e942b27d9d"></script>
     <script src="js/cost_basis_stress_band.js?v=6f716f8dc838"></script>
     <script src="js/cost_basis_stress_worker.js?v=3d63d7e54061"></script>
-    <script src="js/cost_basis.js?v=c7693c96ed78"></script>
+    <script src="js/cost_basis.js?v=4df651ebdf51"></script>
 </body>
 </html>
